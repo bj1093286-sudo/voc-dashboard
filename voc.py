@@ -1,9 +1,6 @@
 # ═══════════════════════════════════════════════════════════════════
-#  VOC 문의유형 분석 대시보드  ·  Google Sheets Edition v3.0
-#  - 파일 업로드 제거 → Google Sheets 자동 연동
-#  - 누구나 URL로 접속하여 사용 가능
-#  - 기타(묶음) 완전 제거
-#  - 증감분석: 브랜드별 / 채널별 / 대분류별 탭
+#  VOC 문의유형 분석 대시보드  ·  Enhanced Edition v2.5
+#  Google Sheets 연동 버전 (기존 로직 100% 유지, 데이터 소스만 변경)
 # ═══════════════════════════════════════════════════════════════════
 import streamlit as st
 import pandas as pd
@@ -13,7 +10,8 @@ import plotly.graph_objects as go
 from datetime import datetime, timedelta
 import io
 
-# ────────────────────────── PAGE CONFIG ──────────────────────────
+SHEET_ID = "1nucIZfDMKjYP4Icjj6vhPUORr42Rqj07UXLZHEZloS8"
+
 st.set_page_config(
     page_title="VOC 문의유형 분석기",
     page_icon="📊",
@@ -21,70 +19,91 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ────────────────────────── GLOBAL CSS ──────────────────────────
 st.markdown("""
 <style>
 .stApp { background: #f0f2f6; }
 [data-testid="stSidebar"] {
     background: linear-gradient(180deg,#1a1a2e 0%,#16213e 55%,#0f3460 100%) !important;
 }
-[data-testid="stSidebar"] > div:first-child { padding: 16px 14px 20px !important; }
+[data-testid="stSidebar"] > div:first-child { padding:16px 14px 20px !important; }
 [data-testid="stSidebar"] label,
 [data-testid="stSidebar"] p,
-[data-testid="stSidebar"] .stMarkdown p {
-    color: #dde3ee !important; font-size: 12px !important;
-}
+[data-testid="stSidebar"] .stMarkdown p { color:#dde3ee !important; font-size:12px !important; }
 .sb-group-header {
-    font-size: 10px !important; font-weight: 700 !important;
-    letter-spacing: 1.2px !important; text-transform: uppercase !important;
-    color: #7a9cc6 !important; padding: 10px 2px 4px !important;
-    margin-bottom: 4px !important; display: block !important;
+    font-size:10px !important; font-weight:700 !important;
+    letter-spacing:1.2px !important; text-transform:uppercase !important;
+    color:#7a9cc6 !important; padding:10px 2px 4px !important;
+    margin-bottom:4px !important; display:block !important;
 }
 [data-testid="stSidebar"] .stButton > button {
-    width: 100% !important; background: rgba(255,255,255,0.05) !important;
-    color: #ccd6f0 !important; border: 1px solid rgba(255,255,255,0.08) !important;
-    border-radius: 8px !important; padding: 8px 12px !important;
-    margin: 2px 0 !important; text-align: left !important;
-    font-size: 12px !important; font-weight: 500 !important;
+    width:100% !important; background:rgba(255,255,255,0.05) !important;
+    color:#ccd6f0 !important; border:1px solid rgba(255,255,255,0.08) !important;
+    border-radius:8px !important; padding:8px 12px !important; margin:2px 0 !important;
+    text-align:left !important; font-size:12px !important; font-weight:500 !important;
+    transition:all 0.18s ease !important;
 }
 [data-testid="stSidebar"] .stButton > button:hover {
-    background: rgba(52,152,219,0.30) !important;
-    border-color: rgba(52,152,219,0.5) !important; color: #fff !important;
+    background:rgba(52,152,219,0.30) !important;
+    border-color:rgba(52,152,219,0.5) !important; color:#fff !important;
 }
-[data-testid="stSidebar"] hr { border-color: rgba(255,255,255,0.10) !important; margin: 8px 0 !important; }
+[data-testid="stSidebar"] [data-testid="stMultiSelect"] > div {
+    background:rgba(255,255,255,0.08) !important;
+    border-color:rgba(255,255,255,0.18) !important;
+    border-radius:8px !important; font-size:12px !important;
+}
+[data-testid="stSidebar"] input[type="text"] {
+    background:rgba(255,255,255,0.08) !important;
+    border-color:rgba(255,255,255,0.18) !important;
+    color:#dde3ee !important; border-radius:8px !important; font-size:12px !important;
+}
+[data-testid="stSidebar"] hr { border-color:rgba(255,255,255,0.10) !important; margin:8px 0 !important; }
 .kpi-card {
-    background: #fff; border-radius: 14px; padding: 16px 20px;
-    box-shadow: 0 2px 10px rgba(0,0,0,.07); border-left: 5px solid #3498db;
-    margin-bottom: 10px;
+    background:#fff; border-radius:14px; padding:16px 20px;
+    box-shadow:0 2px 10px rgba(0,0,0,.07); border-left:5px solid #3498db;
+    margin-bottom:10px; transition:box-shadow 0.2s;
 }
-.kpi-label { font-size: 11px; color: #888; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; margin-bottom: 4px; }
-.kpi-value { font-size: 28px; font-weight: 800; color: #1a1a2e; line-height:1.1; }
-.kpi-sub   { font-size: 11px; color: #aaa; margin-top: 2px; }
-.kpi-delta { font-size: 12px; font-weight: 600; margin-top: 4px; }
+.kpi-card:hover { box-shadow:0 4px 18px rgba(0,0,0,.12); }
+.kpi-label { font-size:11px; color:#888; font-weight:600; letter-spacing:0.5px; text-transform:uppercase; margin-bottom:4px; }
+.kpi-value { font-size:28px; font-weight:800; color:#1a1a2e; line-height:1.1; }
+.kpi-sub   { font-size:11px; color:#aaa; margin-top:2px; }
+.kpi-delta { font-size:12px; font-weight:600; margin-top:4px; }
 .section-header {
-    font-size: 15px; font-weight: 800; color: #1a1a2e;
-    margin: 20px 0 12px; padding-bottom: 7px; border-bottom: 3px solid #3498db;
+    font-size:15px; font-weight:800; color:#1a1a2e;
+    margin:20px 0 12px; padding-bottom:7px; border-bottom:3px solid #3498db;
 }
-.alert-c  { background:#fff2f2; border-left:5px solid #e74c3c; border-radius:10px; padding:12px 18px; margin-bottom:8px; }
-.alert-w  { background:#fff8f0; border-left:5px solid #e67e22; border-radius:10px; padding:12px 18px; margin-bottom:8px; }
-.alert-t  { background:#fffef0; border-left:5px solid #f1c40f; border-radius:10px; padding:12px 18px; margin-bottom:8px; }
+.page-title { font-size:22px; font-weight:900; color:#1a1a2e; margin-bottom:4px; }
+.page-sub   { font-size:12px; color:#888; margin-bottom:18px; }
+.alert-c { background:#fff2f2; border-left:5px solid #e74c3c; border-radius:10px; padding:12px 18px; margin-bottom:8px; box-shadow:0 1px 6px rgba(231,76,60,.12); }
+.alert-w { background:#fff8f0; border-left:5px solid #e67e22; border-radius:10px; padding:12px 18px; margin-bottom:8px; box-shadow:0 1px 6px rgba(230,126,34,.12); }
+.alert-t { background:#fffef0; border-left:5px solid #f1c40f; border-radius:10px; padding:12px 18px; margin-bottom:8px; box-shadow:0 1px 6px rgba(241,196,15,.12); }
 .alert-ok { background:#f0fff4; border-left:5px solid #27ae60; border-radius:10px; padding:8px 16px; margin-bottom:6px; }
-.stTabs [data-baseweb="tab-list"] { gap: 4px; background: rgba(255,255,255,0.7); border-radius: 10px; padding: 4px; }
-.stTabs [data-baseweb="tab"] { border-radius: 8px !important; font-size: 12px !important; font-weight: 600 !important; padding: 6px 14px !important; }
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: #f0f2f6; }
-::-webkit-scrollbar-thumb { background: #c0c0c0; border-radius: 3px; }
-#MainMenu { display: none; }
-footer    { display: none; }
+.info-banner {
+    background:linear-gradient(135deg,#1a1a2e,#0f3460); border-radius:16px;
+    padding:40px 48px; text-align:center; color:#fff; margin:60px auto; max-width:560px;
+}
+.info-banner h2 { color:#fff; margin-bottom:8px; font-size:22px; }
+.info-banner p  { color:#aac4e8; font-size:14px; margin:4px 0; }
+.stTabs [data-baseweb="tab-list"] {
+    gap:4px; background:rgba(255,255,255,0.7); border-radius:10px; padding:4px;
+}
+.stTabs [data-baseweb="tab"] {
+    border-radius:8px !important; font-size:12px !important;
+    font-weight:600 !important; padding:6px 14px !important;
+}
+::-webkit-scrollbar { width:5px; height:5px; }
+::-webkit-scrollbar-track { background:#f0f2f6; }
+::-webkit-scrollbar-thumb { background:#c0c0c0; border-radius:3px; }
+#MainMenu { display:none; }
+footer    { display:none; }
 </style>
 """, unsafe_allow_html=True)
 
-# ────────────────────────── CONSTANTS ──────────────────────────
-SHEET_ID = "1nucIZfDMKjYP4Icjj6vhPUORr42Rqj07UXLZHEZloS8"
-
+# ─────────────────────────────────────────────
+# CONSTANTS
+# ─────────────────────────────────────────────
 WEIGHTS = {
-    "배송": 0.30, "취소/반품/교환": 0.25, "결제": 0.20,
-    "상품/주문": 0.12, "회원/계정": 0.08, "기타": 0.05
+    "배송":0.30,"취소/반품/교환":0.25,"결제":0.20,
+    "상품/주문":0.12,"회원/계정":0.08,"기타":0.05
 }
 COLORS = [
     "#3498DB","#27AE60","#E67E22","#E74C3C","#9B59B6",
@@ -107,17 +126,25 @@ MENU_GROUPS = {
         ("🌡️","히트맵"),("🔀","교차분석"),
     ],
     "🔬 고급 분석": [("📐","Z-Score"),("🚨","ALERT")],
-    "📈 트렌드": [("📅","채널트렌드"),("🏷️","브랜드트렌드"),("🗂️","유형트렌드")],
+    "📈 트렌드": [
+        ("📅","채널트렌드"),("🏷️","브랜드트렌드"),("🗂️","유형트렌드"),
+    ],
 }
-PERIOD_MAP = {"월별":"월명", "주차별":"주차명", "일별":"일자_str"}
+PERIOD_MAP = {"월별":"월명","주차별":"주차명","일별":"일자_str"}
 
-# ────────────────────────── DATE PRESET ──────────────────────────
+
+# ─────────────────────────────────────────────
+# 날짜 프리셋 콜백
+# ─────────────────────────────────────────────
 def _cb_set_dates(start, end):
     st.session_state["_ps"] = start
     st.session_state["_pe"] = end
-    st.session_state["_dver"] = st.session_state.get("_dver", 0) + 1
+    st.session_state["_date_ver"] = st.session_state.get("_date_ver", 0) + 1
 
-# ────────────────────────── DATA LOAD ──────────────────────────
+
+# ─────────────────────────────────────────────
+# DATA LOADING — Google Sheets 연동
+# ─────────────────────────────────────────────
 @st.cache_data(ttl=300, show_spinner="📂 Google Sheets 데이터 로딩 중...")
 def load_data() -> pd.DataFrame:
     url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv&gid=0"
@@ -132,54 +159,50 @@ def load_data() -> pd.DataFrame:
     for std, aliases in COL_ALIASES.items():
         for col in df.columns:
             if col.strip() in aliases and std not in rename_map.values():
-                rename_map[col] = std
-                break
+                rename_map[col] = std; break
     df = df.rename(columns=rename_map)
-
     required = ["일자","브랜드","채널","대분류","중분류","소분류"]
-    missing = [c for c in required if c not in df.columns]
+    missing  = [c for c in required if c not in df.columns]
     if missing:
-        st.error(f"❌ 필수 컬럼 누락: {missing}")
-        st.stop()
-
-    df["일자"] = pd.to_datetime(df["일자"], errors="coerce")
-    df = df.dropna(subset=["일자"]).copy()
-    df["월명"]    = df["일자"].dt.strftime("%m월")
-    df["월순서"]  = df["일자"].dt.month
-    df["주차명"]  = df["일자"].apply(lambda d: f"{d.month:02d}월 {(d.day-1)//7+1}주")
+        st.error(f"❌ 필수 컬럼 누락: {missing}"); st.stop()
+    df["일자"]     = pd.to_datetime(df["일자"], errors="coerce")
+    df             = df.dropna(subset=["일자"])
+    df["월명"]     = df["일자"].dt.strftime("%m월")
+    df["월순서"]   = df["일자"].dt.month
+    df["주차명"]   = df["일자"].apply(lambda d: f"{d.month:02d}월 {(d.day-1)//7+1}주")
     df["일자_str"] = df["일자"].dt.strftime("%Y-%m-%d")
-
-    if "플랫폼" not in df.columns:
-        df["플랫폼"] = ""
-    df.loc[df["채널"] != "게시판", "플랫폼"] = ""
+    if "플랫폼" not in df.columns: df["플랫폼"] = ""
+    df.loc[df["채널"]!="게시판","플랫폼"] = ""
     df["플랫폼"] = df["플랫폼"].fillna("").astype(str)
     df["대분류"] = df["대분류"].fillna("기타").astype(str)
     df["중분류"] = df["중분류"].fillna("-").astype(str)
     df["소분류"] = df["소분류"].fillna("-").astype(str)
     return df
 
-# ────────────────────────── UTILITIES ──────────────────────────
+
+# ─────────────────────────────────────────────
+# UTILITIES
+# ─────────────────────────────────────────────
 def filter_df(df, dr, brands, channels):
-    m = (df["일자"] >= pd.Timestamp(dr[0])) & (df["일자"] <= pd.Timestamp(dr[1]))
+    m = (df["일자"]>=pd.Timestamp(dr[0]))&(df["일자"]<=pd.Timestamp(dr[1]))
     if brands:   m &= df["브랜드"].isin(brands)
     if channels: m &= df["채널"].isin(channels)
     return df[m].copy()
 
 def calc_z(series):
-    if len(series) < 2 or series.std() == 0:
+    if len(series)<2 or series.std()==0:
         return pd.Series([0.0]*len(series), index=series.index)
-    return (series - series.mean()) / series.std()
+    return (series-series.mean())/series.std()
 
 def make_color_map(keys):
-    return {k: COLORS[i % len(COLORS)] for i, k in enumerate(sorted(set(keys)))}
+    return {k: COLORS[i%len(COLORS)] for i,k in enumerate(sorted(keys))}
 
 def kpi_card(label, value, sub="", delta=None, color="#3498db"):
-    dh = ""
+    dh=""
     if delta is not None:
-        a  = "▲" if delta > 0 else "▼"
-        dc = "#e74c3c" if delta > 0 else "#27ae60"
-        dh = f'<div class="kpi-delta" style="color:{dc}">{a} {abs(delta):.1f}%</div>'
-    sh = f'<div class="kpi-sub">{sub}</div>' if sub else ""
+        a="▲" if delta>0 else "▼"; dc="#e74c3c" if delta>0 else "#27ae60"
+        dh=f'<div class="kpi-delta" style="color:{dc}">{a} {abs(delta):.1f}%</div>'
+    sh=f'<div class="kpi-sub">{sub}</div>' if sub else ""
     st.markdown(f"""
     <div class="kpi-card" style="border-left-color:{color}">
         <div class="kpi-label">{label}</div>
@@ -189,454 +212,756 @@ def kpi_card(label, value, sub="", delta=None, color="#3498db"):
 def sec(title):
     st.markdown(f'<div class="section-header">{title}</div>', unsafe_allow_html=True)
 
-def compact_table(df, height=280):
-    st.dataframe(df, use_container_width=True, height=height)
+def compact_table(data, height=280):
+    st.dataframe(data, use_container_width=True, height=height)
 
 def chart_cfg(fig, h=340):
     fig.update_layout(
-        height=h,
-        margin=dict(t=10, b=40, l=0, r=10),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02,
-                    xanchor="right", x=1, font=dict(size=11)),
+        height=h, margin=dict(t=10,b=40,l=0,r=10),
+        legend=dict(orientation="h",yanchor="bottom",y=1.02,
+                    xanchor="right",x=1,font=dict(size=11)),
         font=dict(size=11),
-        plot_bgcolor="rgba(0,0,0,0)",
-        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
     )
     return fig
 
-def hmap_fig(pivot, scale="Blues", h=480):
-    fig = px.imshow(
-        pivot, aspect="auto", color_continuous_scale=scale,
-        labels={"color":"건수"}, text_auto=True
-    )
-    fig.update_layout(
-        height=h, margin=dict(t=10, b=10, l=0, r=0),
-        font=dict(size=10),
-        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)"
-    )
+def hmap_fig(pivot, scale, h=480):
+    fig = px.imshow(pivot, aspect="auto", color_continuous_scale=scale,
+                    labels={"color":"건수"}, text_auto=True)
+    fig.update_layout(height=h, margin=dict(t=10,b=10,l=0,r=0),
+                      font=dict(size=10),
+                      plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)")
     return fig
 
 def topn_controls(key_prefix, max_n=20, default_n=10):
-    real_max = max(max_n, 4)
-    real_def = min(default_n, real_max)
-    if real_max <= 3:
-        st.caption("데이터가 3개 이하라 Top-N 슬라이더를 표시하지 않습니다.")
+    if max_n <= 3:
+        st.caption(f"항목 수({max_n}개) — 전체 표시")
         return None
-    c1, c2 = st.columns([3, 2])
+    safe_max     = max(4, min(max_n, 50))
+    safe_default = max(3, min(default_n, safe_max))
+    c1, c2 = st.columns([3,2])
     with c1:
-        n = st.slider("Top-N 표시", 3, real_max, real_def, key=f"{key_prefix}_topn")
+        n = st.slider("Top-N 표시", 3, safe_max, safe_default,
+                      key=f"{key_prefix}_topn")
     with c2:
         show_all = st.checkbox("전체 보기", key=f"{key_prefix}_showall")
     return None if show_all else n
 
 def drilldown(df, pfx):
-    c1, c2, c3 = st.columns(3)
+    c1,c2,c3 = st.columns(3)
     with c1:
-        cats = ["전체"] + sorted(df["대분류"].dropna().unique())
-        sc = st.selectbox("대분류 필터", cats, key=f"{pfx}_c")
-    fdf = df if sc == "전체" else df[df["대분류"] == sc]
+        cats = ["전체"]+sorted(df["대분류"].dropna().unique())
+        sc   = st.selectbox("대분류 필터", cats, key=f"{pfx}_c")
+    fdf = df if sc=="전체" else df[df["대분류"]==sc]
     with c2:
-        mids = ["전체"] + sorted(fdf["중분류"].dropna().unique())
-        sm = st.selectbox("중분류 필터", mids, key=f"{pfx}_m")
-    fdf = fdf if sm == "전체" else fdf[fdf["중분류"] == sm]
+        mids = ["전체"]+sorted(fdf["중분류"].dropna().unique())
+        sm   = st.selectbox("중분류 필터", mids, key=f"{pfx}_m")
+    fdf = fdf if sm=="전체" else fdf[fdf["중분류"]==sm]
     with c3:
-        subs = ["전체"] + sorted(fdf["소분류"].dropna().unique())
-        ss = st.selectbox("소분류 필터", subs, key=f"{pfx}_s")
-    fdf = fdf if ss == "전체" else fdf[fdf["소분류"] == ss]
+        subs = ["전체"]+sorted(fdf["소분류"].dropna().unique())
+        ss   = st.selectbox("소분류 필터", subs, key=f"{pfx}_s")
+    fdf = fdf if ss=="전체" else fdf[fdf["소분류"]==ss]
     return fdf
 
-def sort_period_cols(cols, period_col):
-    if period_col == "월명":
+def sort_month_cols(cols):
+    try:    return sorted(cols, key=lambda x: int(x.replace("월","")))
+    except: return sorted(cols)
+
+def sort_week_idx(idx):
+    def key(x):
         try:
-            return sorted(cols, key=lambda x: int(x.replace("월", "")))
-        except:
-            return sorted(cols)
-    elif period_col == "주차명":
-        def wkey(x):
-            try:
-                p = x.split("월")
-                return (int(p[0]), int(p[1].replace("주", "").strip()))
-            except:
-                return (0, 0)
-        return sorted(cols, key=wkey)
-    return sorted(cols)
+            p=x.split("월")
+            return (int(p[0]), int(p[1].replace("주","").strip()))
+        except: return (0,0)
+    return sorted(idx, key=key)
 
-def calc_change_table(df, row_col, period_col):
-    pivot = df.groupby([row_col, period_col]).size().unstack(fill_value=0)
-    sorted_cols = sort_period_cols(pivot.columns.tolist(), period_col)
-    pivot = pivot[sorted_cols]
-    result = pd.DataFrame(index=pivot.index)
-    for i, col in enumerate(sorted_cols):
+def calc_change_table(pivot: pd.DataFrame):
+    cols = pivot.columns.tolist()
+    raw_df = pivot.copy()
+    abs_df = pd.DataFrame(index=pivot.index, columns=cols, dtype=float)
+    pct_df = pd.DataFrame(index=pivot.index, columns=cols, dtype=object)
+    for i, col in enumerate(cols):
         if i == 0:
-            result[col] = pivot[col].astype(str) + " (기준)"
+            abs_df[col] = 0.0
+            pct_df[col] = "-"
         else:
-            prev = pivot[sorted_cols[i-1]]
+            prev = pivot[cols[i-1]]
             curr = pivot[col]
-            def fmt(c, p):
-                if p == 0 and c > 0: return f"{c} (신규)"
-                if p == 0: return str(c)
-                diff = c - p
-                pct  = diff / p * 100
-                sign = "▲" if diff > 0 else "▼"
-                return f"{c} ({sign}{abs(pct):.0f}%)"
-            result[col] = [fmt(c, p) for c, p in zip(curr, prev)]
-    return result
+            diff = curr - prev
+            abs_df[col] = diff
+            def safe_pct(d, p):
+                if p == 0:
+                    return "신규" if d > 0 else "-"
+                return round(d / p * 100, 1)
+            pct_df[col] = [safe_pct(diff.iloc[r], prev.iloc[r])
+                           for r in range(len(diff))]
+    return pct_df, abs_df, raw_df
 
-# ────────────────────────── PAGE: 전체현황 ──────────────────────
+def make_change_heatmap(pivot: pd.DataFrame, title: str):
+    pct_df, abs_df, raw_df = calc_change_table(pivot)
+    cols = pivot.columns.tolist()
+    heat_vals = abs_df.copy()
+    heat_vals[cols[0]] = raw_df[cols[0]]
+    text_mat = []
+    for row_idx in pivot.index:
+        row_txt = []
+        for i, col in enumerate(cols):
+            raw_v = int(raw_df.loc[row_idx, col])
+            if i == 0:
+                row_txt.append(f"{raw_v}건<br>(기준)")
+            else:
+                pct_v = pct_df.loc[row_idx, col]
+                abs_v = int(abs_df.loc[row_idx, col])
+                sign  = "+" if abs_v > 0 else ""
+                if pct_v == "-":
+                    row_txt.append(f"{raw_v}건<br>({sign}{abs_v})")
+                elif pct_v == "신규":
+                    row_txt.append(f"{raw_v}건<br>(신규)")
+                else:
+                    row_txt.append(f"{raw_v}건<br>({sign}{pct_v}%)")
+        text_mat.append(row_txt)
+    fig = go.Figure(go.Heatmap(
+        z=heat_vals.values.astype(float),
+        x=cols,
+        y=pivot.index.tolist(),
+        text=text_mat,
+        texttemplate="%{text}",
+        textfont=dict(size=9),
+        colorscale="Blues",
+        showscale=True,
+        colorbar=dict(title="건수"),
+    ))
+    fig.update_layout(
+        title=dict(text=title, font=dict(size=13)),
+        height=max(300, len(pivot)*38+80),
+        margin=dict(t=40,b=10,l=0,r=0),
+        font=dict(size=10),
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+        xaxis=dict(side="top"),
+    )
+    return fig, pct_df, abs_df, raw_df
+
+def make_safe_pct_line(grp: pd.DataFrame, metric: str):
+    if metric == "비중(%)":
+        col_sum = grp.sum(axis=0).replace(0, np.nan)
+        return (grp.div(col_sum)*100).round(1).fillna(0), "비중(%)"
+    elif metric == "Z-Score":
+        return grp.apply(calc_z, axis=1), "Z-Score"
+    return grp, "건수"
+
+
+# ─────────────────────────────────────────────
+# PAGE 1 — 전체현황
+# ─────────────────────────────────────────────
 def page_overview(df):
-    st.markdown('<div class="page-title">📊 전체 현황</div>', unsafe_allow_html=True)
-    st.markdown('<div class="page-sub">전체 VOC 인입 현황 요약</div>', unsafe_allow_html=True)
-
-    total   = len(df)
-    brands  = df["브랜드"].nunique()
-    cats    = df["대분류"].nunique()
-    channels= df["채널"].nunique()
+    st.markdown('<div class="page-title">📊 전체현황</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-sub">필터 적용 기간 내 VOC 데이터 전체 요약</div>',
+                unsafe_allow_html=True)
 
     c1,c2,c3,c4 = st.columns(4)
-    with c1: kpi_card("총 VOC 건수", f"{total:,}건", color="#3498db")
-    with c2: kpi_card("브랜드 수",   f"{brands}개",  color="#27ae60")
-    with c3: kpi_card("대분류 수",   f"{cats}개",    color="#e67e22")
-    with c4: kpi_card("채널 수",     f"{channels}개",color="#9b59b6")
+    bp = df[df["채널"]=="게시판"]["플랫폼"].replace("",pd.NA).dropna().nunique()
+    with c1: kpi_card("총 VOC 건수",  f"{len(df):,}건",
+                      sub=f"브랜드 {df['브랜드'].nunique()}개 합산", color="#3498db")
+    with c2: kpi_card("브랜드 수",    f"{df['브랜드'].nunique()}개",
+                      sub="활성 브랜드", color="#27ae60")
+    with c3: kpi_card("채널 수",      f"{df['채널'].nunique()}개",
+                      sub="인입 채널 유형", color="#e67e22")
+    with c4: kpi_card("게시판 플랫폼",f"{bp}개",
+                      sub="게시판 채널 한정", color="#9b59b6")
 
-    sec("채널별 / 대분류별 분포")
-    c1, c2 = st.columns(2)
-    with c1:
-        ch = df["채널"].value_counts().reset_index()
-        ch.columns = ["채널","건수"]
-        cmap = make_color_map(ch["채널"].tolist())
-        fig = px.pie(ch, names="채널", values="건수", hole=0.45,
-                     color="채널", color_discrete_map=cmap)
-        fig = chart_cfg(fig, 320)
+    st.markdown("<br>", unsafe_allow_html=True)
+    ca, cb = st.columns(2)
+    with ca:
+        sec("채널별 비중")
+        d = (df.groupby("채널").size().reset_index(name="건수")
+               .sort_values("건수", ascending=False))
+        fig = px.pie(d, names="채널", values="건수", hole=0.55,
+                     color_discrete_sequence=COLORS)
+        fig.update_traces(textposition="inside", textinfo="percent+label",
+                          textfont_size=11)
+        fig.update_layout(height=280, margin=dict(t=0,b=0,l=0,r=0),
+                          legend=dict(font=dict(size=10),orientation="v",x=1))
         st.plotly_chart(fig, use_container_width=True)
-    with c2:
-        ca = df["대분류"].value_counts().reset_index()
-        ca.columns = ["대분류","건수"]
-        cmap2 = make_color_map(ca["대분류"].tolist())
-        fig2 = px.pie(ca, names="대분류", values="건수", hole=0.45,
-                      color="대분류", color_discrete_map=cmap2)
-        fig2 = chart_cfg(fig2, 320)
+
+    with cb:
+        sec("대분류별 비중")
+        n_cat = topn_controls("ov_cat", max_n=df["대분류"].nunique(), default_n=8)
+        d2 = df.groupby("대분류").size().sort_values(ascending=False)
+        if n_cat: d2 = d2.head(n_cat)
+        d2 = d2.reset_index(); d2.columns = ["대분류","건수"]
+        fig2 = px.pie(d2, names="대분류", values="건수", hole=0.55,
+                      color_discrete_sequence=COLORS)
+        fig2.update_traces(textposition="inside", textinfo="percent+label",
+                           textfont_size=10)
+        fig2.update_layout(height=280, margin=dict(t=0,b=0,l=0,r=0),
+                           legend=dict(font=dict(size=10),orientation="v",x=1))
         st.plotly_chart(fig2, use_container_width=True)
 
     sec("월별 VOC 추이")
-    monthly = df.groupby(["월순서","월명","대분류"]).size().reset_index(name="건수")
-    monthly = monthly.sort_values("월순서")
-    cmap3 = make_color_map(df["대분류"].unique().tolist())
-    fig3 = px.bar(monthly, x="월명", y="건수", color="대분류",
-                  color_discrete_map=cmap3, barmode="stack")
-    fig3 = chart_cfg(fig3, 380)
+    month_order = df.groupby("월명")["월순서"].first().sort_values().index.tolist()
+    tr  = df.groupby(["월명","대분류"]).size().reset_index(name="건수")
+    fig3 = px.bar(tr, x="월명", y="건수", color="대분류",
+                  barmode="stack",
+                  color_discrete_map=make_color_map(df["대분류"].unique()),
+                  category_orders={"월명": month_order})
+    chart_cfg(fig3, h=320)
     st.plotly_chart(fig3, use_container_width=True)
 
-    sec("브랜드별 VOC 건수")
-    brand_cnt = df["브랜드"].value_counts().reset_index()
-    brand_cnt.columns = ["브랜드","건수"]
-    n = topn_controls("ov_brand", len(brand_cnt), 10)
-    if n: brand_cnt = brand_cnt.head(n)
-    cmap4 = make_color_map(brand_cnt["브랜드"].tolist())
-    fig4 = px.bar(brand_cnt, x="브랜드", y="건수",
-                  color="브랜드", color_discrete_map=cmap4)
-    fig4 = chart_cfg(fig4, 340)
+    sec("브랜드별 인입량")
+    n_br = topn_controls("ov_br", max_n=df["브랜드"].nunique(), default_n=15)
+    bd   = (df.groupby("브랜드").size().reset_index(name="건수")
+              .sort_values("건수", ascending=False))
+    if n_br: bd = bd.head(n_br)
+    fig4 = px.bar(bd, x="브랜드", y="건수", color="브랜드",
+                  color_discrete_sequence=COLORS, text="건수")
+    fig4.update_traces(textposition="outside", textfont_size=10)
+    chart_cfg(fig4, h=300)
+    fig4.update_layout(showlegend=False)
     st.plotly_chart(fig4, use_container_width=True)
 
-    with st.expander("📋 원본 데이터 보기"):
-        compact_table(df.drop(columns=["월순서"], errors="ignore"), 400)
+    with st.expander("📋 브랜드별 요약 테이블", expanded=False):
+        bd_f = (df.groupby("브랜드").size().reset_index(name="건수")
+                  .sort_values("건수", ascending=False))
+        bd_f["비중(%)"] = (bd_f["건수"]/bd_f["건수"].sum()*100).round(1)
+        compact_table(bd_f, height=300)
 
-# ────────────────────────── PAGE: 비중분석 ──────────────────────
+
+# ─────────────────────────────────────────────
+# PAGE 2 — 비중분석
+# ─────────────────────────────────────────────
 def page_weight(df):
-    st.markdown('<div class="page-title">📈 비중 분석</div>', unsafe_allow_html=True)
-    st.markdown('<div class="page-sub">브랜드·채널·플랫폼별 문의유형 구성 비중</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-title">📈 비중분석</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-sub">브랜드·채널·플랫폼별 문의유형 비중 분포</div>',
+                unsafe_allow_html=True)
 
-    def stacked_pct(grp_col, title):
-        sec(title)
-        pivot = df.groupby([grp_col,"대분류"]).size().unstack(fill_value=0)
-        pivot_pct = pivot.div(pivot.sum(axis=1), axis=0) * 100
-        items = pivot_pct.index.tolist()
-        n = topn_controls(f"wp_{grp_col}", len(items), 10)
-        if n:
-            top_items = df[grp_col].value_counts().head(n).index.tolist()
-            pivot_pct = pivot_pct.loc[pivot_pct.index.isin(top_items)]
-        pivot_pct = pivot_pct.reset_index()
-        melted = pivot_pct.melt(id_vars=grp_col, var_name="대분류", value_name="비중(%)")
-        cmap = make_color_map(df["대분류"].unique().tolist())
-        fig = px.bar(melted, x=grp_col, y="비중(%)", color="대분류",
-                     color_discrete_map=cmap, barmode="stack")
-        fig = chart_cfg(fig, 360)
+    t1, t2, t3 = st.tabs(["🏷️ 브랜드별","📡 채널별","🌐 플랫폼별"])
+
+    def stacked_pct(df_in, row_col, key_pfx, h=380):
+        n = topn_controls(key_pfx, max_n=df_in[row_col].nunique(), default_n=12)
+        p = df_in.groupby([row_col,"대분류"]).size().unstack(fill_value=0)
+        p = p.loc[p.sum(axis=1).sort_values(ascending=False).index]
+        if n: p = p.head(n)
+        pp  = (p.div(p.sum(axis=1),axis=0)*100).round(1)
+        mlt = pp.reset_index().melt(id_vars=row_col, var_name="대분류", value_name="비중")
+        fig = px.bar(
+            mlt, x=row_col, y="비중", color="대분류", barmode="stack",
+            color_discrete_map=make_color_map(df_in["대분류"].unique()),
+            labels={"비중":"%"},
+            text=mlt["비중"].apply(lambda v: f"{v:.0f}" if v>=5 else ""),
+        )
+        fig.update_traces(textposition="inside", textfont_size=9)
+        chart_cfg(fig, h=h)
         st.plotly_chart(fig, use_container_width=True)
+        with st.expander("📋 수치 테이블", expanded=False):
+            compact_table(pp, height=260)
 
-    stacked_pct("브랜드", "브랜드별 문의유형 비중")
-    stacked_pct("채널",   "채널별 문의유형 비중")
+    with t1: stacked_pct(df, "브랜드", "wt_br", h=380)
+    with t2: stacked_pct(df, "채널",   "wt_ch", h=300)
+    with t3:
+        bd = df[df["채널"]=="게시판"]
+        if bd.empty: st.info("📭 게시판 채널 데이터가 없습니다.")
+        else:        stacked_pct(bd, "플랫폼", "wt_pl", h=320)
 
-    if df["플랫폼"].str.strip().ne("").any():
-        stacked_pct("플랫폼", "플랫폼별 문의유형 비중")
 
-# ────────────────────────── PAGE: 증감분석 ──────────────────────
+# ─────────────────────────────────────────────
+# PAGE 3 — 증감분석
+# ─────────────────────────────────────────────
 def page_change(df):
-    st.markdown('<div class="page-title">📉 증감 분석</div>', unsafe_allow_html=True)
-    st.markdown('<div class="page-sub">기간별 VOC 증감 현황</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-title">📉 증감분석</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="page-sub">'
+        '기간별 VOC 증감 — 건수(색상) + 전기대비 증감율(텍스트) 동시 표시'
+        '</div>', unsafe_allow_html=True)
 
-    period = st.radio("집계 단위", list(PERIOD_MAP.keys()), horizontal=True, key="chg_period")
-    pcol   = PERIOD_MAP[period]
+    period = st.radio("기간 단위", list(PERIOD_MAP.keys()),
+                      horizontal=True, key="chp")
+    pc = PERIOD_MAP[period]
 
-    def render_change_tab(row_col, tab_title):
-        sec(tab_title)
-        pivot = df.groupby([row_col, pcol]).size().unstack(fill_value=0)
-        sorted_cols = sort_period_cols(pivot.columns.tolist(), pcol)
-        pivot = pivot[sorted_cols]
+    t1, t2, t3 = st.tabs(["🏷️ 브랜드별","📡 채널별","🗂️ 대분류별"])
 
-        items = pivot.index.tolist()
-        n = topn_controls(f"chg_{row_col}", len(items), 10)
-        if n:
-            top_items = df[row_col].value_counts().head(n).index.tolist()
-            pivot = pivot.loc[pivot.index.isin(top_items)]
-
+    def render_change_tab(row_dim: str, tab_key: str):
+        pivot = df.groupby([row_dim, pc]).size().unstack(fill_value=0)
+        if pc == "월명":   pivot = pivot[sort_month_cols(pivot.columns)]
+        if pc == "주차명": pivot = pivot[sort_week_idx(pivot.columns)]
+        pivot = pivot.loc[pivot.sum(axis=1).sort_values(ascending=False).index]
+        n = topn_controls(tab_key, max_n=len(pivot), default_n=15)
+        if n: pivot = pivot.head(n)
+        fig, pct_df, abs_df, raw_df = make_change_heatmap(pivot, f"{row_dim}별 증감 현황")
+        st.plotly_chart(fig, use_container_width=True)
+        sec(f"{row_dim}별 건수 추이")
         cmap = make_color_map(pivot.index.tolist())
-
-        # 히트맵
-        fig1 = hmap_fig(pivot, "RdYlGn", 400)
-        st.plotly_chart(fig1, use_container_width=True)
-
-        # 라인 차트
-        melted = pivot.reset_index().melt(id_vars=row_col, var_name=pcol, value_name="건수")
-        fig2 = px.line(melted, x=pcol, y="건수", color=row_col,
-                       color_discrete_map=cmap, markers=True)
-        fig2 = chart_cfg(fig2, 340)
+        fig2 = go.Figure()
+        for item in pivot.index:
+            fig2.add_trace(go.Scatter(
+                x=pivot.columns.tolist(),
+                y=pivot.loc[item].values,
+                mode="lines+markers", name=item,
+                line=dict(color=cmap.get(item,"#888"), width=2),
+                marker=dict(size=7),
+            ))
+        fig2.update_layout(
+            height=300, hovermode="x unified",
+            margin=dict(t=10,b=40,l=0,r=10),
+            legend=dict(orientation="h",yanchor="bottom",y=1.02,
+                        xanchor="right",x=1,font=dict(size=10)),
+            plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+            font=dict(size=11),
+        )
+        fig2.update_xaxes(showgrid=True, gridcolor="#eee")
+        fig2.update_yaxes(showgrid=True, gridcolor="#eee")
         st.plotly_chart(fig2, use_container_width=True)
+        with st.expander("📋 원본 건수 테이블", expanded=False):
+            compact_table(raw_df, height=280)
+        with st.expander("📋 전기대비 증감율(%) 테이블", expanded=False):
+            compact_table(pct_df, height=280)
 
-        # 증감 테이블
-        with st.expander("📋 증감 테이블 보기"):
-            tbl = calc_change_table(df[df[row_col].isin(pivot.index)], row_col, pcol)
-            compact_table(tbl, 320)
+    with t1: render_change_tab("브랜드", "ch_br")
+    with t2: render_change_tab("채널",   "ch_ch")
+    with t3: render_change_tab("대분류", "ch_cat")
 
-    t1, t2, t3 = st.tabs(["🏷️ 브랜드별", "📡 채널별", "🗂️ 대분류별"])
-    with t1: render_change_tab("브랜드", "브랜드별 증감")
-    with t2: render_change_tab("채널",   "채널별 증감")
-    with t3: render_change_tab("대분류", "대분류별 증감")
 
-# ────────────────────────── PAGE: 히트맵 ──────────────────────
+# ─────────────────────────────────────────────
+# PAGE 4 — 히트맵
+# ─────────────────────────────────────────────
 def page_heatmap(df):
     st.markdown('<div class="page-title">🌡️ 히트맵</div>', unsafe_allow_html=True)
-    st.markdown('<div class="page-sub">교차 집계 히트맵</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-sub">교차 집계 히트맵 — 색상 농도로 집중도 파악</div>',
+                unsafe_allow_html=True)
 
-    combos = [
-        ("브랜드","대분류","브랜드 × 대분류"),
-        ("채널","대분류","채널 × 대분류"),
-        ("브랜드","채널","브랜드 × 채널"),
-        ("대분류","중분류","대분류 × 중분류"),
-    ]
-    for r, c, title in combos:
-        sec(title)
-        pivot = df.groupby([r, c]).size().unstack(fill_value=0)
-        st.plotly_chart(hmap_fig(pivot, "Blues", 380), use_container_width=True)
+    t1,t2,t3,t4 = st.tabs(["브랜드×대분류","브랜드×채널","브랜드×플랫폼","주차×브랜드"])
+    with t1:
+        pv = df.pivot_table(index="브랜드",columns="대분류",aggfunc="size",fill_value=0)
+        st.plotly_chart(hmap_fig(pv,"Blues"), use_container_width=True)
+    with t2:
+        pv2 = df.pivot_table(index="브랜드",columns="채널",aggfunc="size",fill_value=0)
+        st.plotly_chart(hmap_fig(pv2,"Greens"), use_container_width=True)
+    with t3:
+        bd = df[df["채널"]=="게시판"]
+        if bd.empty: st.info("📭 게시판 데이터 없음")
+        else:
+            pv3 = bd.pivot_table(index="브랜드",columns="플랫폼",
+                                  aggfunc="size",fill_value=0)
+            st.plotly_chart(hmap_fig(pv3,"Oranges"), use_container_width=True)
+    with t4:
+        pv4 = df.pivot_table(index="주차명",columns="브랜드",
+                              aggfunc="size",fill_value=0)
+        pv4 = pv4.loc[sort_week_idx(pv4.index)]
+        st.plotly_chart(hmap_fig(pv4,"Purples",
+                                  h=max(360,len(pv4)*28+60)),
+                        use_container_width=True)
 
-# ────────────────────────── PAGE: 교차분석 ──────────────────────
+
+# ─────────────────────────────────────────────
+# PAGE 5 — 교차분석
+# ─────────────────────────────────────────────
 def page_cross(df):
-    st.markdown('<div class="page-title">🔀 교차 분석</div>', unsafe_allow_html=True)
-    st.markdown('<div class="page-sub">드릴다운 교차 피벗 분석</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-title">🔀 교차분석</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-sub">두 차원의 교차 집계 + 드릴다운 필터</div>',
+                unsafe_allow_html=True)
 
+    cc1,cc2,cc3,_ = st.columns([2,2,2,1])
+    with cc1: x  = st.selectbox("X축",["브랜드","채널","플랫폼","대분류","중분류"],key="cx")
+    with cc2: y  = st.selectbox("Y축",["대분류","중분류","소분류","채널","브랜드"], key="cy")
+    with cc3: ct = st.selectbox("차트 유형",["히트맵","바차트"],key="cct")
+
+    st.markdown("**🔍 드릴다운 필터**")
     fdf = drilldown(df, "cross")
-    c1, c2 = st.columns(2)
-    with c1:
-        rows = st.selectbox("행(Row)", ["브랜드","채널","대분류","중분류","소분류"], key="cross_row")
-    with c2:
-        cols_opt = [x for x in ["브랜드","채널","대분류","중분류","소분류"] if x != rows]
-        cols = st.selectbox("열(Col)", cols_opt, key="cross_col")
+    if x=="플랫폼": fdf = fdf[fdf["채널"]=="게시판"]
 
-    if len(fdf) == 0:
-        st.warning("데이터가 없습니다.")
-        return
+    try:
+        pv = fdf.pivot_table(index=x, columns=y, aggfunc="size", fill_value=0)
+        if ct=="히트맵":
+            fig = px.imshow(pv, aspect="auto",
+                            color_continuous_scale="RdBu_r",
+                            labels={"color":"건수"}, text_auto=True)
+            fig.update_layout(height=max(320,len(pv)*30+80),
+                              margin=dict(t=10,b=10,l=0,r=0), font=dict(size=10))
+        else:
+            mlt = pv.reset_index().melt(id_vars=x, var_name=y, value_name="건수")
+            fig = px.bar(mlt, x=x, y="건수", color=y,
+                         barmode="stack",
+                         color_discrete_map=make_color_map(mlt[y].unique()))
+            chart_cfg(fig, h=420)
+        st.plotly_chart(fig, use_container_width=True)
+    except Exception as e:
+        st.error(f"차트 오류: {e}")
 
-    pivot = fdf.groupby([rows, cols]).size().unstack(fill_value=0)
-    sec(f"{rows} × {cols} 히트맵")
-    st.plotly_chart(hmap_fig(pivot, "Viridis", 460), use_container_width=True)
+    with st.expander("📋 소분류 드릴다운 테이블", expanded=False):
+        sub = (fdf.groupby(["대분류","중분류","소분류"])
+                  .size().reset_index(name="건수")
+                  .sort_values("건수", ascending=False))
+        tot = sub["건수"].sum()
+        sub["비중(%)"] = (sub["건수"]/tot*100).round(1) if tot>0 else 0
+        compact_table(sub, height=340)
 
-    sec(f"{rows} × {cols} 바 차트")
-    melted = pivot.reset_index().melt(id_vars=rows, var_name=cols, value_name="건수")
-    cmap = make_color_map(fdf[cols].unique().tolist())
-    fig = px.bar(melted, x=rows, y="건수", color=cols,
-                 color_discrete_map=cmap, barmode="stack")
-    fig = chart_cfg(fig, 360)
-    st.plotly_chart(fig, use_container_width=True)
 
-    with st.expander("📋 피벗 테이블 보기"):
-        compact_table(pivot, 320)
-
-# ────────────────────────── PAGE: Z-Score ──────────────────────
+# ─────────────────────────────────────────────
+# PAGE 6 — Z-Score
+# ─────────────────────────────────────────────
 def page_zscore(df):
     st.markdown('<div class="page-title">📐 Z-Score 분석</div>', unsafe_allow_html=True)
-    st.markdown('<div class="page-sub">브랜드·카테고리별 이상치 탐지</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-sub">가중 Z-Score 기반 이상값 감지 및 CRI 위험도 순위</div>',
+                unsafe_allow_html=True)
 
-    period = st.radio("집계 단위", list(PERIOD_MAP.keys()), horizontal=True, key="zs_period")
-    pcol   = PERIOD_MAP[period]
+    t1,t2 = st.tabs(["🏷️ 브랜드별 Z-Score","🗂️ 대분류별 Z-Score"])
 
-    for grp, title in [("브랜드","브랜드별"), ("대분류","대분류별")]:
-        sec(f"{title} Z-Score 히트맵")
-        pivot = df.groupby([grp, pcol]).size().unstack(fill_value=0)
-        sorted_cols = sort_period_cols(pivot.columns.tolist(), pcol)
-        pivot = pivot[sorted_cols]
-        z_pivot = pivot.apply(calc_z, axis=1)
-        fig = px.imshow(z_pivot, aspect="auto",
-                        color_continuous_scale="RdBu_r",
-                        color_continuous_midpoint=0,
-                        labels={"color":"Z-Score"}, text_auto=".1f")
-        fig.update_layout(height=400, margin=dict(t=10,b=10,l=0,r=0),
-                          font=dict(size=10),
-                          plot_bgcolor="rgba(0,0,0,0)",
-                          paper_bgcolor="rgba(0,0,0,0)")
-        st.plotly_chart(fig, use_container_width=True)
+    with t1:
+        bv  = df.groupby(["브랜드","대분류"]).size().unstack(fill_value=0)
+        zd  = bv.apply(calc_z, axis=0)
+        wts = [WEIGHTS.get(c,0.05) for c in zd.columns]
+        cri = zd.abs().mul(wts).sum(axis=1).sort_values(ascending=False)
 
-    sec("CRI (복합 위험 지수) 랭킹")
-    brand_scores = []
-    for brand, bdf in df.groupby("브랜드"):
-        score = 0
-        for cat, w in WEIGHTS.items():
-            cnt = len(bdf[bdf["대분류"] == cat])
-            score += cnt * w
-        brand_scores.append({"브랜드": brand, "CRI": round(score, 1), "총건수": len(bdf)})
-    cri_df = pd.DataFrame(brand_scores).sort_values("CRI", ascending=False)
-    cmap = make_color_map(cri_df["브랜드"].tolist())
-    fig = px.bar(cri_df, x="브랜드", y="CRI", color="브랜드",
-                 color_discrete_map=cmap)
-    fig = chart_cfg(fig, 340)
-    st.plotly_chart(fig, use_container_width=True)
-    compact_table(cri_df, 280)
+        ca,cb = st.columns([1,2])
+        with ca:
+            sec("🏆 CRI 위험도 순위")
+            cri_df = pd.DataFrame({
+                "CRI 점수": cri.round(3),
+                "등급": cri.apply(
+                    lambda v: "🔴 위험" if v>=2.0
+                    else("🟠 경고" if v>=1.5
+                         else("🟡 주의" if v>=1.0 else "🟢 정상"))
+                ),
+            })
+            compact_table(cri_df, height=460)
+        with cb:
+            sec("Z-Score 히트맵")
+            fig = px.imshow(
+                zd.T, aspect="auto",
+                color_continuous_scale=["#27AE60","white","#E74C3C"],
+                color_continuous_midpoint=0,
+                labels={"color":"Z-Score"}, text_auto=".2f",
+            )
+            fig.update_layout(height=460,margin=dict(t=10,b=0,l=0,r=0),
+                              font=dict(size=10))
+            st.plotly_chart(fig, use_container_width=True)
 
-# ────────────────────────── PAGE: ALERT ──────────────────────
-def page_alert(df):
-    st.markdown('<div class="page-title">🚨 ALERT</div>', unsafe_allow_html=True)
-    st.markdown('<div class="page-sub">위험 브랜드·카테고리 알림</div>', unsafe_allow_html=True)
-
-    period = st.radio("집계 단위", list(PERIOD_MAP.keys()), horizontal=True, key="al_period")
-    pcol   = PERIOD_MAP[period]
-
-    brand_scores = []
-    for brand, bdf in df.groupby("브랜드"):
-        score = sum(len(bdf[bdf["대분류"] == cat]) * w for cat, w in WEIGHTS.items())
-        brand_scores.append({"브랜드": brand, "CRI": round(score, 1), "총건수": len(bdf)})
-    cri_df = pd.DataFrame(brand_scores).sort_values("CRI", ascending=False)
-
-    if len(cri_df) == 0:
-        st.warning("데이터가 없습니다.")
-        return
-
-    q75 = cri_df["CRI"].quantile(0.75)
-    q50 = cri_df["CRI"].quantile(0.50)
-    q25 = cri_df["CRI"].quantile(0.25)
-
-    c1,c2,c3,c4 = st.columns(4)
-    critical = cri_df[cri_df["CRI"] >= q75]
-    warning  = cri_df[(cri_df["CRI"] >= q50) & (cri_df["CRI"] < q75)]
-    caution  = cri_df[(cri_df["CRI"] >= q25) & (cri_df["CRI"] < q50)]
-    safe     = cri_df[cri_df["CRI"] < q25]
-    with c1: kpi_card("🔴 위험",  f"{len(critical)}개", color="#e74c3c")
-    with c2: kpi_card("🟠 경고",  f"{len(warning)}개",  color="#e67e22")
-    with c3: kpi_card("🟡 주의",  f"{len(caution)}개",  color="#f1c40f")
-    with c4: kpi_card("🟢 안전",  f"{len(safe)}개",     color="#27ae60")
-
-    sec("CRI 분포")
-    dist_data = pd.DataFrame({
-        "등급": ["🔴 위험","🟠 경고","🟡 주의","🟢 안전"],
-        "건수": [len(critical), len(warning), len(caution), len(safe)],
-        "color": ["#e74c3c","#e67e22","#f1c40f","#27ae60"]
-    })
-    fig = px.bar(dist_data, x="등급", y="건수", color="등급",
-                 color_discrete_map={r["등급"]: r["color"] for _, r in dist_data.iterrows()})
-    fig = chart_cfg(fig, 280)
-    st.plotly_chart(fig, use_container_width=True)
-
-    sec("상세 알림")
-    for _, row in cri_df.iterrows():
-        cri = row["CRI"]
-        name = row["브랜드"]
-        total = row["총건수"]
-        if cri >= q75:
-            cls, lv = "alert-c", "🔴 위험"
-        elif cri >= q50:
-            cls, lv = "alert-w", "🟠 경고"
-        elif cri >= q25:
-            cls, lv = "alert-t", "🟡 주의"
-        else:
-            cls, lv = "alert-ok", "🟢 안전"
-        st.markdown(
-            f'<div class="{cls}"><b>{lv} {name}</b> &nbsp;|&nbsp; CRI: {cri} &nbsp;|&nbsp; 총 {total:,}건</div>',
-            unsafe_allow_html=True
+        sec("CRI 바 차트")
+        cb2 = cri.reset_index(); cb2.columns=["브랜드","CRI"]
+        cb2["색상"] = cb2["CRI"].apply(
+            lambda v:"#E74C3C" if v>=2.0
+            else("#E67E22" if v>=1.5 else("#F1C40F" if v>=1.0 else"#27AE60")))
+        fig_b = go.Figure(go.Bar(
+            x=cb2["브랜드"], y=cb2["CRI"],
+            marker_color=cb2["색상"],
+            text=cb2["CRI"].round(2), textposition="outside",
+            textfont=dict(size=10),
+        ))
+        for th,col,lbl in [(2.0,"#E74C3C","위험(2.0)"),
+                           (1.5,"#E67E22","경고(1.5)"),
+                           (1.0,"#F1C40F","주의(1.0)")]:
+            fig_b.add_hline(y=th, line_dash="dash", line_color=col,
+                            annotation_text=lbl, annotation_font_size=10)
+        fig_b.update_layout(
+            height=280, showlegend=False,
+            margin=dict(t=10,b=40,l=0,r=10),
+            plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+            font=dict(size=11),
         )
+        st.plotly_chart(fig_b, use_container_width=True)
 
-# ────────────────────────── PAGE: 트렌드 공통 ──────────────────
-def _trend_page(df, grp_col, title, sub, key_prefix):
-    st.markdown(f'<div class="page-title">{title}</div>', unsafe_allow_html=True)
-    st.markdown(f'<div class="page-sub">{sub}</div>', unsafe_allow_html=True)
+    with t2:
+        cv  = df.groupby(["대분류","브랜드"]).size().unstack(fill_value=0)
+        zc  = cv.apply(calc_z, axis=1)
+        fig2 = px.imshow(
+            zc, aspect="auto",
+            color_continuous_scale=["#27AE60","white","#E74C3C"],
+            color_continuous_midpoint=0,
+            labels={"color":"Z-Score"}, text_auto=".2f",
+        )
+        fig2.update_layout(height=max(320,len(zc)*36+80),
+                           margin=dict(t=10,b=0,l=0,r=0), font=dict(size=10))
+        st.plotly_chart(fig2, use_container_width=True)
 
-    c1, c2 = st.columns([2, 2])
-    with c1:
-        period = st.radio("집계 단위", list(PERIOD_MAP.keys()), horizontal=True, key=f"{key_prefix}_p")
-    with c2:
-        metric = st.radio("지표", ["건수","비중(%)"], horizontal=True, key=f"{key_prefix}_m")
 
-    pcol = PERIOD_MAP[period]
-    items = df[grp_col].unique().tolist()
-    n = topn_controls(key_prefix, len(items), 10)
-    if n:
-        top_items = df[grp_col].value_counts().head(n).index.tolist()
-        plot_df = df[df[grp_col].isin(top_items)]
-    else:
-        plot_df = df
+# ─────────────────────────────────────────────
+# PAGE 7 — ALERT
+# ─────────────────────────────────────────────
+def page_alert(df):
+    st.markdown('<div class="page-title">🚨 이상 징후 알림판</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-sub">CRI 임계값 기반 실시간 브랜드 위험 등급 알림</div>',
+                unsafe_allow_html=True)
 
-    pivot = plot_df.groupby([grp_col, pcol]).size().unstack(fill_value=0)
-    sorted_cols = sort_period_cols(pivot.columns.tolist(), pcol)
-    pivot = pivot[sorted_cols]
+    bv  = df.groupby(["브랜드","대분류"]).size().unstack(fill_value=0)
+    zd  = bv.apply(calc_z, axis=0)
+    wts = [WEIGHTS.get(c,0.05) for c in zd.columns]
+    cri = zd.abs().mul(wts).sum(axis=1)
 
-    if metric == "비중(%)":
-        pivot = pivot.div(pivot.sum(axis=0), axis=1) * 100
+    cr = cri[cri>=2.0].sort_values(ascending=False)
+    wa = cri[(cri>=1.5)&(cri<2.0)].sort_values(ascending=False)
+    wt = cri[(cri>=1.0)&(cri<1.5)].sort_values(ascending=False)
+    ok = cri[cri<1.0].sort_values(ascending=False)
 
-    cmap = make_color_map(pivot.index.tolist())
-    melted = pivot.reset_index().melt(id_vars=grp_col, var_name=pcol, value_name=metric)
+    k1,k2,k3,k4 = st.columns(4)
+    with k1: kpi_card("🔴 CRITICAL",f"{len(cr)}건",color="#e74c3c")
+    with k2: kpi_card("🟠 WARNING", f"{len(wa)}건",color="#e67e22")
+    with k3: kpi_card("🟡 WATCH",   f"{len(wt)}건",color="#f1c40f")
+    with k4: kpi_card("🟢 NORMAL",  f"{len(ok)}건",color="#27ae60")
 
-    sec("라인 차트")
-    fig1 = px.line(melted, x=pcol, y=metric, color=grp_col,
-                   color_discrete_map=cmap, markers=True)
-    fig1 = chart_cfg(fig1, 360)
-    st.plotly_chart(fig1, use_container_width=True)
+    st.markdown("<br>",unsafe_allow_html=True)
+    sec("전체 CRI 분포")
+    all_cri = cri.reset_index(); all_cri.columns=["브랜드","CRI"]
+    all_cri = all_cri.sort_values("CRI",ascending=True)
+    all_cri["색상"] = all_cri["CRI"].apply(
+        lambda v:"#E74C3C" if v>=2.0
+        else("#E67E22" if v>=1.5 else("#F1C40F" if v>=1.0 else"#27AE60")))
+    fig_g = go.Figure(go.Bar(
+        y=all_cri["브랜드"], x=all_cri["CRI"],
+        orientation="h", marker_color=all_cri["색상"],
+        text=all_cri["CRI"].round(2), textposition="outside",
+        textfont=dict(size=10),
+    ))
+    for th,col,lbl in [(2.0,"#E74C3C","위험"),(1.5,"#E67E22","경고"),(1.0,"#F1C40F","주의")]:
+        fig_g.add_vline(x=th, line_dash="dash", line_color=col,
+                        annotation_text=lbl, annotation_position="top")
+    fig_g.update_layout(
+        height=max(260,len(all_cri)*26+60),
+        margin=dict(t=30,b=10,l=10,r=60), showlegend=False,
+        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+        font=dict(size=11), xaxis=dict(title="CRI 점수"),
+    )
+    st.plotly_chart(fig_g, use_container_width=True)
 
-    sec("스택 바 차트")
-    fig2 = px.bar(melted, x=pcol, y=metric, color=grp_col,
-                  color_discrete_map=cmap, barmode="stack")
-    fig2 = chart_cfg(fig2, 340)
+    st.markdown("---")
+    sec("브랜드별 상세 알림")
+    for b,v in cr.items():
+        z_items=[f"<b>{c}</b> Z={zd.loc[b,c]:.2f}"
+                 for c in zd.columns if abs(zd.loc[b,c])>=1.5]
+        st.markdown(
+            f'<div class="alert-c"><b>🔴 {b}</b> &nbsp; CRI:{v:.2f}'
+            f'<br><small style="color:#c0392b">{" | ".join(z_items)}</small></div>',
+            unsafe_allow_html=True)
+    for b,v in wa.items():
+        st.markdown(
+            f'<div class="alert-w"><b>🟠 {b}</b> &nbsp; CRI:{v:.2f}</div>',
+            unsafe_allow_html=True)
+    for b,v in wt.items():
+        st.markdown(
+            f'<div class="alert-t"><b>🟡 {b}</b> &nbsp; CRI:{v:.2f}</div>',
+            unsafe_allow_html=True)
+    if not len(cr) and not len(wa) and not len(wt):
+        st.markdown('<div class="alert-ok">✅ 이상 징후 없음</div>',
+                    unsafe_allow_html=True)
+    with st.expander("🟢 정상 브랜드",expanded=False):
+        for b,v in ok.items():
+            st.markdown(
+                f'<div class="alert-ok" style="padding:6px 16px">'
+                f'🟢 <b>{b}</b> &nbsp; CRI:{v:.2f}</div>',
+                unsafe_allow_html=True)
+
+
+# ─────────────────────────────────────────────
+# PAGE 8 — 채널 트렌드
+# ─────────────────────────────────────────────
+def page_trend_channel(df):
+    st.markdown('<div class="page-title">📅 채널 트렌드</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-sub">기간 단위별 채널 인입량 추이</div>',
+                unsafe_allow_html=True)
+
+    co1,co2 = st.columns([2,3])
+    with co1: period = st.radio("기간 단위",list(PERIOD_MAP.keys()),
+                                horizontal=True, key="tch_p")
+    with co2: metric = st.radio("지표",["건수","비중(%)","Z-Score"],
+                                horizontal=True, key="tch_m")
+    pc  = PERIOD_MAP[period]
+    grp = df.groupby(["채널",pc]).size().unstack(fill_value=0)
+    if pc=="월명":   grp = grp[sort_month_cols(grp.columns)]
+    if pc=="주차명": grp = grp[sort_week_idx(grp.columns)]
+
+    plot_data, y_lbl = make_safe_pct_line(grp, metric)
+    cmap = make_color_map(plot_data.index.tolist())
+
+    fig = go.Figure()
+    for ch in plot_data.index:
+        fig.add_trace(go.Scatter(
+            x=plot_data.columns.tolist(), y=plot_data.loc[ch].values,
+            mode="lines+markers", name=ch,
+            line=dict(color=cmap.get(ch,"#888"),width=2.5), marker=dict(size=8),
+        ))
+    fig.update_layout(
+        height=360, yaxis_title=y_lbl, hovermode="x unified",
+        margin=dict(t=10,b=40,l=40,r=10),
+        legend=dict(orientation="h",yanchor="bottom",y=1.02,
+                    xanchor="right",x=1,font=dict(size=11)),
+        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font=dict(size=11),
+    )
+    fig.update_xaxes(showgrid=True,gridcolor="#eee",tickangle=-30)
+    fig.update_yaxes(showgrid=True,gridcolor="#eee")
+    st.plotly_chart(fig, use_container_width=True)
+
+    sec("채널별 누적 볼륨")
+    bar_melt = (grp.T.reset_index().rename(columns={"index":pc})
+                    .melt(id_vars=pc,var_name="채널",value_name="건수"))
+    fig2 = px.bar(bar_melt,x=pc,y="건수",color="채널",
+                  barmode="stack",color_discrete_map=cmap)
+    chart_cfg(fig2, h=260)
     st.plotly_chart(fig2, use_container_width=True)
 
-    sec("순위 변화")
-    rank_pivot = pivot.rank(axis=0, ascending=False, method="min")
-    rank_melted = rank_pivot.reset_index().melt(id_vars=grp_col, var_name=pcol, value_name="순위")
-    fig3 = px.line(rank_melted, x=pcol, y="순위", color=grp_col,
-                   color_discrete_map=cmap, markers=True)
-    fig3.update_yaxes(autorange="reversed")
-    fig3 = chart_cfg(fig3, 320)
+    with st.expander("📋 수치 테이블",expanded=False):
+        compact_table(plot_data.T.reset_index(), height=260)
+
+
+# ─────────────────────────────────────────────
+# PAGE 9 — 브랜드 트렌드
+# ─────────────────────────────────────────────
+def page_trend_brand(df):
+    st.markdown('<div class="page-title">🏷️ 브랜드 트렌드</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-sub">기간 단위별 브랜드 인입량 추이</div>',
+                unsafe_allow_html=True)
+
+    co1,co2 = st.columns([2,3])
+    with co1: period = st.radio("기간 단위",list(PERIOD_MAP.keys()),
+                                horizontal=True, key="tbr_p")
+    with co2: metric = st.radio("지표",["건수","비중(%)","Z-Score"],
+                                horizontal=True, key="tbr_m")
+    pc  = PERIOD_MAP[period]
+    grp = df.groupby(["브랜드",pc]).size().unstack(fill_value=0)
+    if pc=="월명":   grp = grp[sort_month_cols(grp.columns)]
+    if pc=="주차명": grp = grp[sort_week_idx(grp.columns)]
+
+    n_br  = topn_controls("tbr", max_n=len(grp), default_n=10)
+    total = grp.sum(axis=1).sort_values(ascending=False)
+    if n_br: grp = grp.loc[total.head(n_br).index]
+
+    plot_data, y_lbl = make_safe_pct_line(grp, metric)
+    cmap = make_color_map(plot_data.index.tolist())
+
+    fig = go.Figure()
+    for br in plot_data.index:
+        fig.add_trace(go.Scatter(
+            x=plot_data.columns.tolist(), y=plot_data.loc[br].values,
+            mode="lines+markers", name=br,
+            line=dict(color=cmap.get(br,"#888"),width=2), marker=dict(size=7),
+        ))
+    fig.update_layout(
+        height=380, yaxis_title=y_lbl, hovermode="x unified",
+        margin=dict(t=10,b=40,l=40,r=10),
+        legend=dict(orientation="h",yanchor="bottom",y=1.02,
+                    xanchor="right",x=1,font=dict(size=10)),
+        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font=dict(size=11),
+    )
+    fig.update_xaxes(showgrid=True,gridcolor="#eee",tickangle=-30)
+    fig.update_yaxes(showgrid=True,gridcolor="#eee")
+    st.plotly_chart(fig, use_container_width=True)
+
+    sec("전체 기간 브랜드 비중")
+    pie_d = total
+    if n_br: pie_d = pie_d.head(n_br)
+    pie_df = pie_d.reset_index(); pie_df.columns=["브랜드","건수"]
+    fig2 = px.pie(pie_df,names="브랜드",values="건수",hole=0.50,
+                  color_discrete_sequence=COLORS)
+    fig2.update_traces(textposition="inside",textinfo="percent+label",textfont_size=10)
+    fig2.update_layout(height=300,margin=dict(t=0,b=0,l=0,r=0),
+                       legend=dict(font=dict(size=10),orientation="v",x=1))
+    st.plotly_chart(fig2, use_container_width=True)
+
+    with st.expander("📋 수치 테이블",expanded=False):
+        compact_table(plot_data.T.reset_index(), height=260)
+
+
+# ─────────────────────────────────────────────
+# PAGE 10 — 문의유형 트렌드
+# ─────────────────────────────────────────────
+def page_trend_type(df):
+    st.markdown('<div class="page-title">🗂️ 문의유형 트렌드</div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-sub">대/중/소 분류별 기간 추이 — 계층형 드릴다운 지원</div>',
+                unsafe_allow_html=True)
+
+    co1,co2 = st.columns([2,3])
+    with co1: period = st.radio("기간 단위",list(PERIOD_MAP.keys()),
+                                horizontal=True, key="tty_p")
+    with co2: metric = st.radio("지표",["건수","비중(%)","Z-Score"],
+                                horizontal=True, key="tty_m")
+    pc = PERIOD_MAP[period]
+
+    st.markdown("**🔍 분류 계층 선택**")
+    hc1,hc2,hc3 = st.columns(3)
+    with hc1: level = st.selectbox("분석 레벨",["대분류","중분류","소분류"],key="tty_lv")
+    with hc2:
+        cat_f   = ["전체"]+sorted(df["대분류"].dropna().unique())
+        sel_cat = st.selectbox("대분류 필터",cat_f,key="tty_cat")
+    fdf = df if sel_cat=="전체" else df[df["대분류"]==sel_cat]
+    with hc3:
+        if level=="소분류":
+            mid_f   = ["전체"]+sorted(fdf["중분류"].dropna().unique())
+            sel_mid = st.selectbox("중분류 필터",mid_f,key="tty_mid")
+            fdf = fdf if sel_mid=="전체" else fdf[fdf["중분류"]==sel_mid]
+        else:
+            st.empty()
+
+    n_type = topn_controls("tty", max_n=max(1,fdf[level].nunique()), default_n=10)
+    grp    = fdf.groupby([level,pc]).size().unstack(fill_value=0)
+    if pc=="월명":   grp = grp[sort_month_cols(grp.columns)]
+    if pc=="주차명": grp = grp[sort_week_idx(grp.columns)]
+
+    top_keys = grp.sum(axis=1).nlargest(n_type).index if n_type else grp.index
+    grp      = grp.loc[top_keys]
+
+    plot_data, y_lbl = make_safe_pct_line(grp, metric)
+    cmap = make_color_map(plot_data.index.tolist())
+
+    fig = go.Figure()
+    for cat in plot_data.index:
+        fig.add_trace(go.Scatter(
+            x=plot_data.columns.tolist(), y=plot_data.loc[cat].values,
+            mode="lines+markers", name=cat,
+            line=dict(color=cmap.get(cat,"#888"),width=2), marker=dict(size=7),
+        ))
+    fig.update_layout(
+        height=360, yaxis_title=y_lbl, hovermode="x unified",
+        margin=dict(t=10,b=40,l=40,r=10),
+        legend=dict(orientation="h",yanchor="bottom",y=1.02,
+                    xanchor="right",x=1,font=dict(size=10)),
+        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font=dict(size=11),
+    )
+    fig.update_xaxes(showgrid=True,gridcolor="#eee",tickangle=-30)
+    fig.update_yaxes(showgrid=True,gridcolor="#eee")
+    st.plotly_chart(fig, use_container_width=True)
+
+    sec(f"{level}별 누적 볼륨")
+    bar_melt = fdf.groupby([level,pc]).size().reset_index(name="건수")
+    bar_melt = bar_melt[bar_melt[level].isin(top_keys)]
+    fig2 = px.bar(bar_melt,x=pc,y="건수",color=level,
+                  barmode="stack",color_discrete_map=cmap)
+    chart_cfg(fig2, h=260)
+    st.plotly_chart(fig2, use_container_width=True)
+
+    sec(f"{level} 전체 기간 볼륨 순위")
+    rank = (fdf.groupby(level).size().reset_index(name="건수").sort_values("건수"))
+    rank = rank[rank[level].isin(top_keys)]
+    fig3 = px.bar(rank,y=level,x="건수",orientation="h",
+                  color=level,color_discrete_map=cmap,text="건수")
+    fig3.update_traces(textposition="outside",textfont_size=10)
+    fig3.update_layout(
+        height=max(240,len(rank)*28+60),
+        margin=dict(t=10,b=10,l=0,r=60), showlegend=False,
+        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font=dict(size=11),
+    )
     st.plotly_chart(fig3, use_container_width=True)
 
-    with st.expander("📋 데이터 테이블"):
-        compact_table(pivot, 300)
+    with st.expander("📋 수치 테이블",expanded=False):
+        compact_table(plot_data.T.reset_index(), height=260)
 
-def page_trend_channel(df):
-    _trend_page(df, "채널", "📅 채널 트렌드", "채널별 VOC 추이", "tch")
 
-def page_trend_brand(df):
-    _trend_page(df, "브랜드", "🏷️ 브랜드 트렌드", "브랜드별 VOC 추이", "tbr")
-
-def page_trend_type(df):
-    _trend_page(df, "대분류", "🗂️ 유형 트렌드", "문의유형별 VOC 추이", "tty")
-
-# ────────────────────────── SIDEBAR ──────────────────────────
+# ─────────────────────────────────────────────
+# SIDEBAR
+# ─────────────────────────────────────────────
 def render_sidebar(df):
     with st.sidebar:
         st.markdown("""
         <div style="text-align:center;padding:6px 0 10px">
             <span style="font-size:30px">📊</span>
-            <div style="font-size:15px;font-weight:800;color:#fff;margin-top:2px">VOC 분석기</div>
-            <div style="font-size:10px;color:#7a9cc6;margin-top:1px">문의유형 인입 분석 대시보드</div>
+            <div style="font-size:15px;font-weight:800;color:#fff;
+                        letter-spacing:0.5px;margin-top:2px">VOC 분석기</div>
+            <div style="font-size:10px;color:#7a9cc6;margin-top:1px">
+                문의유형 인입 분석 대시보드</div>
         </div>
         """, unsafe_allow_html=True)
         st.markdown("---")
 
         # 데이터 새로고침
-        st.markdown('<span class="sb-group-header">🔄 데이터</span>', unsafe_allow_html=True)
+        st.markdown('<span class="sb-group-header">🔄 데이터</span>',
+                    unsafe_allow_html=True)
         if st.button("🔄 데이터 새로고침", key="refresh"):
             st.cache_data.clear()
             st.rerun()
@@ -644,51 +969,62 @@ def render_sidebar(df):
         st.markdown("---")
 
         # 날짜 필터
-        st.markdown('<span class="sb-group-header">📅 날짜 필터</span>', unsafe_allow_html=True)
         min_d = df["일자"].min().date()
         max_d = df["일자"].max().date()
-        ver   = st.session_state.get("_dver", 0)
-        d_start = st.date_input("시작일",
-            value=st.session_state.get("_ps", min_d),
-            min_value=min_d, max_value=max_d, key=f"ds_{ver}")
-        d_end = st.date_input("종료일",
-            value=st.session_state.get("_pe", max_d),
-            min_value=min_d, max_value=max_d, key=f"de_{ver}")
 
-        qc1, qc2, qc3 = st.columns(3)
+        st.markdown('<span class="sb-group-header">📅 날짜 필터</span>',
+                    unsafe_allow_html=True)
+        qc1,qc2,qc3 = st.columns(3)
         with qc1:
-            st.button("7일",  on_click=_cb_set_dates,
-                      args=(max_d - timedelta(days=6),  max_d), key="q7")
+            st.button("7일",  key="q7",  on_click=_cb_set_dates,
+                      args=(max_d-timedelta(days=6), max_d))
         with qc2:
-            st.button("30일", on_click=_cb_set_dates,
-                      args=(max_d - timedelta(days=29), max_d), key="q30")
+            st.button("30일", key="q30", on_click=_cb_set_dates,
+                      args=(max_d-timedelta(days=29), max_d))
         with qc3:
-            st.button("전체", on_click=_cb_set_dates,
-                      args=(min_d, max_d), key="qall")
+            st.button("전체", key="qall", on_click=_cb_set_dates,
+                      args=(min_d, max_d))
+
+        ver = st.session_state.get("_date_ver", 0)
+        ps  = st.session_state.get("_ps", min_d)
+        pe  = st.session_state.get("_pe", max_d)
+        ps  = max(min_d, min(max_d, ps))
+        pe  = max(min_d, min(max_d, pe))
+        if ps > pe: ps = pe
+
+        d_start = st.date_input("시작일", value=ps,
+                                min_value=min_d, max_value=max_d,
+                                key=f"ds_{ver}")
+        d_end   = st.date_input("종료일", value=pe,
+                                min_value=min_d, max_value=max_d,
+                                key=f"de_{ver}")
         st.markdown("---")
 
         # 브랜드 필터
-        st.markdown('<span class="sb-group-header">🏷️ 브랜드 필터</span>', unsafe_allow_html=True)
+        st.markdown('<span class="sb-group-header">🏷️ 브랜드 필터</span>',
+                    unsafe_allow_html=True)
         all_b = sorted(df["브랜드"].dropna().unique())
-        sel_b = st.multiselect("브랜드 선택", all_b, default=[], key="sb",
-                               placeholder="미선택 = 전체")
+        sel_b = st.multiselect("브랜드 선택", all_b, default=[],
+                               key="sb", placeholder="미선택 = 전체")
 
         # 채널 필터
-        st.markdown('<span class="sb-group-header">📡 채널 필터</span>', unsafe_allow_html=True)
+        st.markdown('<span class="sb-group-header">📡 채널 필터</span>',
+                    unsafe_allow_html=True)
         all_c = sorted(df["채널"].dropna().unique())
-        sel_c = st.multiselect("채널 선택", all_c, default=[], key="sc",
-                               placeholder="미선택 = 전체")
+        sel_c = st.multiselect("채널 선택", all_c, default=[],
+                               key="sc", placeholder="미선택 = 전체")
         st.markdown("---")
 
         # 메뉴
         if "menu" not in st.session_state:
             st.session_state.menu = "전체현황"
+
         for group_name, items in MENU_GROUPS.items():
             st.markdown(f'<span class="sb-group-header">{group_name}</span>',
                         unsafe_allow_html=True)
             for icon, name in items:
                 is_active = st.session_state.menu == name
-                label = f"▶ {icon}  {name}" if is_active else f"    {icon}  {name}"
+                label     = f"▶ {icon}  {name}" if is_active else f"    {icon}  {name}"
                 if st.button(label, key=f"m_{name}"):
                     st.session_state.menu = name
                     st.rerun()
@@ -696,37 +1032,42 @@ def render_sidebar(df):
         st.markdown("---")
         st.markdown("""
         <div style="text-align:center">
-            <span style="font-size:9px;color:#4a6fa5">VOC Analyzer v3.0 / Google Sheets Edition</span>
+            <span style="font-size:9px;color:#4a6fa5">
+                VOC Analyzer v2.5 / Google Sheets Edition
+            </span>
         </div>
         """, unsafe_allow_html=True)
 
     return d_start, d_end, sel_b, sel_c
 
-# ────────────────────────── MAIN ──────────────────────────
+
+# ─────────────────────────────────────────────
+# MAIN
+# ─────────────────────────────────────────────
 PAGE_ROUTER = {
-    "전체현황":    page_overview,
-    "비중분석":    page_weight,
-    "증감분석":    page_change,
-    "히트맵":      page_heatmap,
-    "교차분석":    page_cross,
-    "Z-Score":     page_zscore,
-    "ALERT":       page_alert,
-    "채널트렌드":  page_trend_channel,
-    "브랜드트렌드":page_trend_brand,
-    "유형트렌드":  page_trend_type,
+    "전체현황":     page_overview,
+    "비중분석":     page_weight,
+    "증감분석":     page_change,
+    "히트맵":       page_heatmap,
+    "교차분석":     page_cross,
+    "Z-Score":      page_zscore,
+    "ALERT":        page_alert,
+    "채널트렌드":   page_trend_channel,
+    "브랜드트렌드": page_trend_brand,
+    "유형트렌드":   page_trend_type,
 }
 
 def main():
-    df_raw = load_data()
-    d_start, d_end, sel_b, sel_c = render_sidebar(df_raw)
-    df = filter_df(df_raw, (d_start, d_end), sel_b, sel_c)
+    df = load_data()
+    d_start, d_end, sel_b, sel_c = render_sidebar(df)
+    filtered = filter_df(df, (d_start, d_end), sel_b, sel_c)
 
-    if df.empty:
+    if filtered.empty:
         st.warning("⚠️ 선택한 필터 조건에 해당하는 데이터가 없습니다.")
         return
 
     menu = st.session_state.get("menu", "전체현황")
-    PAGE_ROUTER.get(menu, page_overview)(df)
+    PAGE_ROUTER.get(menu, page_overview)(filtered)
 
 if __name__ == "__main__":
     main()
